@@ -23,6 +23,9 @@ object SecureProxyServer {
     private val detailedMetrics = System.getenv("METRICS_FORMAT").equals("detailed", ignoreCase = true)
     private data class BrowserRequest(val path: String, val rangeHeader: String?)
 
+    /** WA2 entrypoint: require an explicitly paired browser session; never reuse WA1 keys as WA2 authentication. */
+    fun runAuthenticated(args: Array<String>) = ssc.auth.browser.AuthenticatedProxyApplication.run(args)
+
     fun run(args: Array<String>) {
         val port = args.getOrNull(0)?.toInt() ?: 8080
         val host = args.getOrNull(1) ?: "localhost"

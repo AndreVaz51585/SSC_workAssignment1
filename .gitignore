@@ -48,8 +48,10 @@ bin/
 .DS_Store
 
 
-# Local test media.
+# Include the two demo videos; ignore other local media.
 /media/*
+!/media/bunny.mp4
+!/media/sintel.mp4
 
 # Local cryptographic configuration contains the bootstrap PSK.
 /config/*.config
@@ -59,3 +61,26 @@ bin/
 
 # Local Docker Compose choices; the versioned .env.example contains no secrets.
 /.env
+
+# WA2 local identities, private keystores and authentication/session state.
+/runtime/
+
+# Generated evaluation outputs and local cryptographic material.
+/docs/evaluation/
+*.p12
+*.pfx
+*.jks
+*.key
+*.pem
+*.secret
+*.jwt
+*.db
+*.db-shm
+*.db-wal
+
+# Original course statement already present locally; excluded from the delivery.
+/enuciado/
+
+# Local state may be a symlink to the teaching workspace.
+/build
+/runtime

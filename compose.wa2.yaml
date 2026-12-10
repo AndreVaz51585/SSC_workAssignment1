@@ -1,0 +1,301 @@
+# Normal demo: AS + origin + proxy start together; one-shot USER client has its own filesystem.
+# --profile evaluation adds isolated AES128/ChaCha origins for repeatable suite comparisons.
+x-stream: &stream
+  image: ssc-wa2:local
+  build: .
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs: ["/tmp:rw,nosuid,size=64m"]
+  command: ["auth-stream-server", "/app/pki", "/app/media", "8082", "0.0.0.0"]
+  environment: &stream-environment
+    SSC_STREAM_KEYSTORE_PASSWORD_FILE: /run/secrets/stream_keystore_password
+    SSC_STREAM_ID: stream-01
+    SSC_AS_ID: auth-01
+  secrets: [stream_keystore_password]
+  volumes:
+    - type: bind
+      source: ${MEDIA_DIR:-./media}
+      target: /app/media
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: ${PKI_DIR:-./runtime/demo/pki}/trust/root.pem
+      target: /app/pki/trust/root.pem
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: ${PKI_DIR:-./runtime/demo/pki}/trust/issuer.pem
+      target: /app/pki/trust/issuer.pem
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: ${PKI_DIR:-./runtime/demo/pki}/public/auth_server.pem
+      target: /app/pki/public/auth_server.pem
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: ${PKI_DIR:-./runtime/demo/pki}/identities/stream_server.p12
+      target: /app/pki/identities/stream_server.p12
+      read_only: true
+      bind: {create_host_path: false}
+
+services:
+  auth-server:
+    image: ssc-wa2:local
+    build: .
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: ["/tmp:rw,nosuid,size=64m"]
+    command: ["auth-server", "/app/pki", "/app/data/auth.db", "8443", "0.0.0.0"]
+    environment:
+      SSC_AS_KEYSTORE_PASSWORD_FILE: /run/secrets/as_keystore_password
+      SSC_AS_ID: auth-01
+      SSC_ADMIN_ID: admin-01
+    ports: ["127.0.0.1:${AUTH_PORT:-8443}:8443"]
+    secrets: [as_keystore_password]
+    volumes:
+      - auth-data:/app/data
+      - type: bind
+        source: ${PKI_DIR:-./runtime/demo/pki}/trust/root.pem
+        target: /app/pki/trust/root.pem
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${PKI_DIR:-./runtime/demo/pki}/identities/auth_server.p12
+        target: /app/pki/identities/auth_server.p12
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${PKI_DIR:-./runtime/demo/pki}/identities/auth_encryption.p12
+        target: /app/pki/identities/auth_encryption.p12
+        read_only: true
+        bind: {create_host_path: false}
+
+  stream-server:
+    <<: *stream
+    environment:
+      <<: *stream-environment
+      SSC_STREAM_SUITES: ${STREAM_SUITES:-TLS_AES_256_GCM_SHA384,TLS_CHACHA20_POLY1305_SHA256,TLS_AES_128_GCM_SHA256}
+    ports: ["127.0.0.1:${STREAM_PORT:-8082}:8082"]
+
+  stream-aes128:
+    <<: *stream
+    profiles: [evaluation]
+    environment:
+      <<: *stream-environment
+      SSC_STREAM_SUITES: TLS_AES_128_GCM_SHA256
+    ports: ["127.0.0.1:${AES128_PORT:-18082}:8082"]
+
+  stream-chacha:
+    <<: *stream
+    profiles: [evaluation]
+    environment:
+      <<: *stream-environment
+      SSC_STREAM_SUITES: TLS_CHACHA20_POLY1305_SHA256
+    ports: ["127.0.0.1:${CHACHA_PORT:-18084}:8082"]
+
+  # Only publishes browser HTTP. The application and USER client share its loopback network.
+  web:
+    image: nginx:stable-alpine
+    user: "101:101"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: ["/tmp:rw,nosuid,size=64m"]
+    entrypoint: ["nginx", "-g", "daemon off;"]
+    ports: ["127.0.0.1:${PROXY_PORT:-8080}:8080"]
+    volumes:
+      - type: bind
+        source: ./config/wa2-nginx.conf
+        target: /etc/nginx/nginx.conf
+        read_only: true
+        bind: {create_host_path: false}
+
+  enroll:
+    image: ssc-wa2:local
+    build: .
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: ["/tmp:rw,nosuid,size=64m"]
+    command: ["demo-enroll", "/app/pki", "https://auth-server:8443"]
+    depends_on:
+      auth-server: {condition: service_started}
+    environment:
+      SSC_ADMIN_KEYSTORE_PASSWORD_FILE: /run/secrets/admin_keystore_password
+      SSC_USER_PASSWORD_FILE: /run/secrets/demo_account_password
+    secrets: [admin_keystore_password, demo_account_password]
+    volumes:
+      - type: bind
+        source: ${PKI_DIR:-./runtime/demo/pki}/trust/root.pem
+        target: /app/pki/trust/root.pem
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${PKI_DIR:-./runtime/demo/pki}/trust/issuer.pem
+        target: /app/pki/trust/issuer.pem
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${PKI_DIR:-./runtime/demo/pki}/identities/admin.p12
+        target: /app/pki/identities/admin.p12
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${PKI_DIR:-./runtime/demo/pki}/public/auth_encryption.pem
+        target: /app/pki/public/auth_encryption.pem
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${PKI_DIR:-./runtime/demo/pki}/public/user.pem
+        target: /app/pki/public/user.pem
+        read_only: true
+        bind: {create_host_path: false}
+
+  proxy:
+    image: ssc-wa2:local
+    build: .
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: ["/tmp:rw,nosuid,size=64m"]
+    network_mode: "service:web"
+    command: ["auth-web-proxy", "/app/pki", "https://auth-server:8443", "8081", "8787", "stream-server", "8082"]
+    depends_on:
+      web: {condition: service_started}
+      enroll: {condition: service_completed_successfully}
+      stream-server: {condition: service_started}
+    environment:
+      SSC_PROXY_KEYSTORE_PASSWORD_FILE: /run/secrets/proxy_keystore_password
+      SSC_BROWSER_PUBLIC_PORT: "${PROXY_PORT:-8080}"
+      METRICS_FORMAT: ${METRICS_FORMAT:-detailed}
+    secrets: [proxy_keystore_password]
+    volumes:
+      - type: bind
+        source: ${PKI_DIR:-./runtime/demo/pki}/trust/root.pem
+        target: /app/pki/trust/root.pem
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${PKI_DIR:-./runtime/demo/pki}/trust/issuer.pem
+        target: /app/pki/trust/issuer.pem
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${PKI_DIR:-./runtime/demo/pki}/identities/proxy.p12
+        target: /app/pki/identities/proxy.p12
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${PKI_DIR:-./runtime/demo/pki}/public/auth_server.pem
+        target: /app/pki/public/auth_server.pem
+        read_only: true
+        bind: {create_host_path: false}
+
+  client:
+    image: ssc-wa2:local
+    build: .
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: ["/tmp:rw,nosuid,size=64m"]
+    profiles: [tools]
+    network_mode: "service:web"
+    command: ["auth-client", "/app/pki", "alice@example.test", "alice", "SSC", "8787", "--browser"]
+    depends_on:
+      proxy: {condition: service_started}
+    stdin_open: true
+    tty: true
+    environment:
+      SSC_USER_KEYSTORE_PASSWORD_FILE: /run/secrets/user_keystore_password
+    secrets: [user_keystore_password]
+    volumes:
+      - type: bind
+        source: ${PKI_DIR:-./runtime/demo/pki}/trust/root.pem
+        target: /app/pki/trust/root.pem
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${PKI_DIR:-./runtime/demo/pki}/trust/issuer.pem
+        target: /app/pki/trust/issuer.pem
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${PKI_DIR:-./runtime/demo/pki}/identities/user.p12
+        target: /app/pki/identities/user.p12
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${PKI_DIR:-./runtime/demo/pki}/public/auth_encryption.pem
+        target: /app/pki/public/auth_encryption.pem
+        read_only: true
+        bind: {create_host_path: false}
+
+  admin:
+    image: ssc-wa2:local
+    build: .
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: ["/tmp:rw,nosuid,size=64m"]
+    profiles: [tools]
+    command: ["admin", "/app/pki", "https://auth-server:8443", "list"]
+    depends_on:
+      auth-server: {condition: service_started}
+    stdin_open: true
+    tty: true
+    environment:
+      SSC_ADMIN_KEYSTORE_PASSWORD_FILE: /run/secrets/admin_keystore_password
+    secrets: [admin_keystore_password]
+    volumes:
+      - type: bind
+        source: ${PKI_DIR:-./runtime/demo/pki}/trust/root.pem
+        target: /app/pki/trust/root.pem
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${PKI_DIR:-./runtime/demo/pki}/trust/issuer.pem
+        target: /app/pki/trust/issuer.pem
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${PKI_DIR:-./runtime/demo/pki}/identities/admin.p12
+        target: /app/pki/identities/admin.p12
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${PKI_DIR:-./runtime/demo/pki}/public/auth_encryption.pem
+        target: /app/pki/public/auth_encryption.pem
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${PKI_DIR:-./runtime/demo/pki}/public/user.pem
+        target: /app/pki/public/user.pem
+        read_only: true
+        bind: {create_host_path: false}
+
+volumes:
+  auth-data:
+
+secrets:
+  as_keystore_password:
+    file: ${AS_KEYSTORE_PASSWORD_FILE:-./runtime/demo/keystore.secret}
+  stream_keystore_password:
+    file: ${STREAM_KEYSTORE_PASSWORD_FILE:-./runtime/demo/keystore.secret}
+  proxy_keystore_password:
+    file: ${PROXY_KEYSTORE_PASSWORD_FILE:-./runtime/demo/keystore.secret}
+  user_keystore_password:
+    file: ${USER_KEYSTORE_PASSWORD_FILE:-./runtime/demo/keystore.secret}
+  admin_keystore_password:
+    file: ${ADMIN_KEYSTORE_PASSWORD_FILE:-./runtime/demo/keystore.secret}
+  demo_account_password:
+    file: ${DEMO_ACCOUNT_PASSWORD_FILE:-./runtime/demo/account.secret}

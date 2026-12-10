@@ -16,6 +16,8 @@ internal class StreamRecordProtection(session: HandshakeSession, private val set
     private val macKey = session.keys.serverToProxy.macKey?.copyBytes()
     private val baseIv = session.keys.serverToProxy.iv.copyBytes()
     private val sessionId = session.sessionId()
+    private val version = session.protocolVersion
+    private val release = session.protocolRelease
     val firstSequence = session.firstMediaSequence
     val maximumBlockBytes = settings.maxPayloadBytes - StreamPayloadCodec.SEQUENCE_BYTES - settings.tagSizeBits / 8
 
@@ -32,7 +34,7 @@ internal class StreamRecordProtection(session: HandshakeSession, private val set
         require(type == MessageType.MEDIA_BLOCK || type == MessageType.END_STREAM) { "Tipo de registo inválido" }
         require(plaintext.size <= maximumBlockBytes) { "Bloco excede MaxPayloadBytes" }
         val sequenceBytes = StreamPayloadCodec.encodeSequence(sequence)
-        val header = MessageHeader(message = type,
+        val header = MessageHeader(version = version, release = release, message = type,
             payloadLength = sequenceBytes.size + plaintext.size + settings.tagSizeBits / 8)
         val aad = ProtocolMessageCodec.encodeHeader(header) + sequenceBytes + sessionId
         val encrypted = cipher.encrypt(plaintext, key, nonce(sequence), aad, macKey)
@@ -41,7 +43,7 @@ internal class StreamRecordProtection(session: HandshakeSession, private val set
 
     fun unprotect(frame: ProtocolMessage, expectedSequence: Long): ByteArray {
         validateSequence(expectedSequence)
-        require(frame.header.version == 1 && frame.header.release == 1) { "Versão de registo incompatível" }
+        require(frame.header.version == version && frame.header.release == release) { "Versão de registo incompatível" }
         require(frame.header.message == MessageType.MEDIA_BLOCK || frame.header.message == MessageType.END_STREAM) {
             "Esperado Type 4 ou Type 5; transmissão abortada"
         }

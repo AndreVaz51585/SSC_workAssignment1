@@ -13,6 +13,8 @@ class HandshakeSession(
     val rangeHeader: String? = null,
     val suite: CipherSuite,
     val macSuite: MacSuite? = null,
+    val protocolVersion: Int = 1,
+    val protocolRelease: Int = 1,
 ) {
     private val id = sessionId.copyOf()
     private var streamSenderClaimed = false

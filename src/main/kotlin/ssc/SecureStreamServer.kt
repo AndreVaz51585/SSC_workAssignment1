@@ -15,6 +15,8 @@ import java.util.concurrent.Executors
 
 /** Concurrent secure origin. Browser HTTP terminates at the proxy, never on this socket. */
 object SecureStreamServer {
+    fun runAuthenticated(args: Array<String>) = ssc.streaming.StreamingRuntime.server(args)
+
     fun run(args: Array<String>) {
         val port = args.getOrNull(0)?.toInt() ?: 8082
         val root = Path.of(args.getOrNull(1) ?: "media").toRealPath()
