@@ -2,6 +2,24 @@
 
 Autenticação USER/PROXY com ECDSA e certificados X.509, credencial cifrada por ECIES, verificador Argon2id e JWT ES256 emitido pelo Authentication Server (AS). O proxy e o Stream Server negoceiam três suites com ECDHE/HKDF e transmitem MP4 por registos AEAD. A solução reutiliza o streaming, os ranges HTTP e as métricas do WA1.
 
+## Obter o código
+
+A versão de entrega do WA2 está na branch `main`.
+
+```sh
+git clone --branch main https://github.com/AndreVaz51585/SSC_workAssignment1.git
+cd SSC_workAssignment1
+```
+
+Se já existir uma clonagem local, sem alterações por guardar:
+
+```sh
+git switch main
+git pull --ff-only origin main
+```
+
+Os comandos seguintes são executados na raiz da clonagem. A base WA1 mantém-se no histórico Git e o respetivo relatório está em `docs/`.
+
 ## Requisitos
 
 - JDK **21**, selecionado em `JAVA_HOME` ou no IDE.
